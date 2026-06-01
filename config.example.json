@@ -1,0 +1,11 @@
+{
+  "excel": "contacts.xlsx",
+  "image": "poster.jpg",
+  "message": "Hello {name}, please see the attached image.",
+  "default_region": "IN",
+  "browser": "chrome",
+  "profile_dir": ".whatsapp_profile",
+  "delay": 8,
+  "dry_run": true,
+  "report": "broadcast_report.csv"
+}

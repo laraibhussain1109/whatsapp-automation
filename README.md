@@ -1,8 +1,63 @@
 # WhatsApp Excel Broadcast Automation
 
-This tool reads phone numbers from an Excel workbook and sends each contact a WhatsApp image with a message caption through WhatsApp Web.
+This is a small Windows-friendly Python app that reads phone numbers from an Excel workbook and sends each contact a WhatsApp image with a message caption through WhatsApp Web.
 
 It is designed for systems where WhatsApp Web is already logged in. WhatsApp for Windows can stay installed, but this project automates the browser version because it is much more reliable and scriptable than the Windows desktop UI.
+
+## The simplest way to start on Windows
+
+Open **Command Prompt** or **PowerShell** in the main project folder, not inside the `whatsapp_automation` code folder.
+
+The main project folder is the folder that contains `run.py`, `config.example.json`, `README.md`, and the `whatsapp_automation` folder.
+
+```powershell
+py -m venv .venv
+.venv\Scripts\activate
+py -m pip install -e .
+copy config.example.json config.json
+notepad config.json
+py run.py
+```
+
+In `config.json`, change these values:
+
+```json
+{
+  "excel": "contacts.xlsx",
+  "image": "poster.jpg",
+  "message": "Hello {name}, please see the attached image.",
+  "dry_run": true
+}
+```
+
+Keep `"dry_run": true` for your first test. It validates the Excel file and creates a report without opening WhatsApp or sending messages. When the preview looks correct, change it to `false` and run `py run.py` again.
+
+You can also double-click `start_windows.bat`; it runs `py run.py` from the correct folder and keeps the error message visible if something is wrong.
+
+## If you accidentally ran `python __main__.py`
+
+Running this from inside the package folder used to fail because Python did not know the file belonged to a package:
+
+```powershell
+cd whatsapp_automation
+python __main__.py
+```
+
+That direct command is now supported, but the recommended commands are still these from the main project folder:
+
+```powershell
+py run.py
+py -m whatsapp_automation --help
+```
+
+## How it works
+
+1. You create an `.xlsx` contact file with phone numbers.
+2. You provide an image file such as `poster.jpg` or `poster.png`.
+3. You write one message in `config.json` or pass it on the command line.
+4. The app opens WhatsApp Web in Chrome or Edge using a reusable browser profile at `.whatsapp_profile`.
+5. If WhatsApp asks for a QR code, scan it once. Future runs reuse the same profile.
+6. For each row, the app opens the WhatsApp chat, attaches the image, adds the message as the caption, clicks send, waits for the configured delay, and writes `broadcast_report.csv`.
 
 ## Important usage notes
 
@@ -22,61 +77,47 @@ Create an `.xlsx` file with a header row. The phone column is required; name and
 
 Accepted phone column names include `phone`, `phone_number`, `number`, `mobile`, `mobile_number`, and `whatsapp`.
 
-## Setup
+## Command-line usage
 
-```bash
-python -m venv .venv
-source .venv/bin/activate  # Windows PowerShell: .venv\\Scripts\\Activate.ps1
-pip install -e .
-```
+If you do not want to use `config.json`, you can pass everything on the command line.
 
-Selenium Manager will automatically download a compatible ChromeDriver or EdgeDriver when possible. If your environment blocks downloads, install the matching driver manually and pass `--driver-path`.
-
-## Dry run
+### Dry run
 
 Validate the workbook without sending anything:
 
-```bash
-whatsapp-broadcast \
-  --excel contacts.xlsx \
-  --image poster.jpg \
-  --message "Hello {name}, please see the attached image." \
-  --default-region IN \
+```powershell
+py -m whatsapp_automation ^
+  --excel contacts.xlsx ^
+  --image poster.jpg ^
+  --message "Hello {name}, please see the attached image." ^
+  --default-region IN ^
   --dry-run
 ```
 
-## Send the broadcast
+### Send the broadcast
 
-```bash
-whatsapp-broadcast \
-  --excel contacts.xlsx \
-  --image poster.jpg \
-  --message "Hello {name}, please see the attached image." \
-  --default-region IN \
-  --browser chrome \
+```powershell
+py -m whatsapp_automation ^
+  --excel contacts.xlsx ^
+  --image poster.jpg ^
+  --message "Hello {name}, please see the attached image." ^
+  --default-region IN ^
+  --browser chrome ^
   --delay 8
 ```
 
-If you prefer Microsoft Edge:
-
-```bash
-whatsapp-broadcast \
-  --excel contacts.xlsx \
-  --image poster.jpg \
-  --message "Hello {name}, please see the attached image." \
-  --browser edge
-```
+If you prefer Microsoft Edge, set `"browser": "edge"` in `config.json` or pass `--browser edge`.
 
 ## Message personalization
 
-The `--message` value supports these placeholders:
+The `message` value supports these placeholders:
 
 - `{name}` from the Excel `name` column
 - `{phone}` normalized to international digits
 - `{row}` Excel row number
 
-If `--message` is not provided, the tool uses the Excel `message`, `text`, or `caption` column for each contact.
+If `message` is not provided, the tool uses the Excel `message`, `text`, or `caption` column for each contact.
 
 ## Output report
 
-Every run writes `broadcast_report.csv` by default with the row number, normalized phone number, success status, and any error details. Use `--report my_report.csv` to choose another path.
+Every run writes `broadcast_report.csv` by default with the row number, normalized phone number, success status, and any error details. Use `"report": "my_report.csv"` in `config.json` or `--report my_report.csv` to choose another path.

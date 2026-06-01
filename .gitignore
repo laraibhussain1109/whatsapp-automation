@@ -5,3 +5,5 @@ __pycache__/
 .whatsapp_profile/
 broadcast_report.csv
 *.egg-info/
+
+config.json

@@ -1,0 +1,47 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from whatsapp_automation.cli import _load_config, _merge_config, build_parser
+
+
+def test_load_config_rejects_unknown_keys(tmp_path: Path) -> None:
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps({"excel": "contacts.xlsx", "bad": True}), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Unknown config key"):
+        _load_config(config_path)
+
+
+def test_config_values_are_used_when_cli_does_not_override() -> None:
+    parser = build_parser()
+    args = parser.parse_args([])
+
+    merged = _merge_config(
+        args,
+        {
+            "excel": "from-config.xlsx",
+            "image": "from-config.jpg",
+            "browser": "edge",
+            "delay": 12,
+            "dry_run": True,
+        },
+    )
+
+    assert merged.excel == "from-config.xlsx"
+    assert merged.image == "from-config.jpg"
+    assert merged.browser == "edge"
+    assert merged.delay == 12
+    assert merged.dry_run is True
+
+
+def test_cli_values_override_config_values() -> None:
+    parser = build_parser()
+    args = parser.parse_args(["--excel", "from-cli.xlsx", "--image", "from-cli.jpg", "--browser", "chrome"])
+
+    merged = _merge_config(args, {"excel": "from-config.xlsx", "image": "from-config.jpg", "browser": "edge"})
+
+    assert merged.excel == "from-cli.xlsx"
+    assert merged.image == "from-cli.jpg"
+    assert merged.browser == "chrome"

@@ -4,43 +4,119 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import logging
+from argparse import Namespace
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from .excel import Contact, load_contacts, render_message
 from .sender import BroadcastResult, WhatsAppWebSender
+
+DEFAULTS = {
+    "default_region": "IN",
+    "browser": "chrome",
+    "profile_dir": ".whatsapp_profile",
+    "timeout": 60,
+    "delay": 5,
+    "dry_run": False,
+    "headless": False,
+    "report": "broadcast_report.csv",
+    "verbose": False,
+}
+
+CONFIG_KEYS = {
+    "excel",
+    "image",
+    "message",
+    "default_region",
+    "browser",
+    "profile_dir",
+    "driver_path",
+    "timeout",
+    "delay",
+    "dry_run",
+    "headless",
+    "report",
+    "verbose",
+}
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Send a WhatsApp image broadcast to phone numbers stored in an Excel file.",
+        epilog=(
+            "Quick start: copy config.example.json to config.json, edit the file paths, "
+            "then run `python run.py` from the project folder."
+        ),
     )
-    parser.add_argument("--excel", required=True, help="Path to .xlsx file with phone/mobile column.")
-    parser.add_argument("--image", required=True, help="Path to image that will be attached to every WhatsApp message.")
+    parser.add_argument("--config", help="Path to a JSON config file. Default when using run.py: config.json.")
+    parser.add_argument("--excel", help="Path to .xlsx file with phone/mobile column.")
+    parser.add_argument("--image", help="Path to image that will be attached to every WhatsApp message.")
     parser.add_argument(
         "--message",
         help="Caption/message template. Supports {name}, {phone}, and {row}. If omitted, the Excel message column is used.",
     )
     parser.add_argument(
         "--default-region",
-        default="IN",
         help="Region used for local phone numbers without a country code (default: IN). Use US, GB, AE, etc. as needed.",
     )
-    parser.add_argument("--browser", choices=("chrome", "edge"), default="chrome", help="Browser to automate.")
+    parser.add_argument("--browser", choices=("chrome", "edge"), help="Browser to automate.")
     parser.add_argument(
         "--profile-dir",
-        default=".whatsapp_profile",
         help="Dedicated browser profile directory. Scan the QR code once and it will be reused.",
     )
     parser.add_argument("--driver-path", help="Optional explicit path to chromedriver/msedgedriver.")
-    parser.add_argument("--timeout", type=int, default=60, help="Seconds to wait for WhatsApp Web elements.")
-    parser.add_argument("--delay", type=float, default=5, help="Seconds to wait between contacts.")
-    parser.add_argument("--dry-run", action="store_true", help="Validate contacts and print what would be sent without opening WhatsApp.")
-    parser.add_argument("--headless", action="store_true", help="Run browser headless. Not recommended for first login.")
-    parser.add_argument("--report", default="broadcast_report.csv", help="CSV report path.")
-    parser.add_argument("--verbose", action="store_true", help="Enable detailed logging.")
+    parser.add_argument("--timeout", type=int, help="Seconds to wait for WhatsApp Web elements.")
+    parser.add_argument("--delay", type=float, help="Seconds to wait between contacts.")
+    parser.add_argument("--dry-run", action="store_true", default=None, help="Validate contacts and print what would be sent without opening WhatsApp.")
+    parser.add_argument("--headless", action="store_true", default=None, help="Run browser headless. Not recommended for first login.")
+    parser.add_argument("--report", help="CSV report path.")
+    parser.add_argument("--verbose", action="store_true", default=None, help="Enable detailed logging.")
     return parser
+
+
+def _load_config(config_path: str | Path) -> dict[str, Any]:
+    path = Path(config_path)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Config file not found: {path}. Copy config.example.json to config.json and edit it, "
+            "or pass --excel and --image on the command line."
+        )
+    with path.open(encoding="utf-8") as handle:
+        data = json.load(handle)
+    if not isinstance(data, dict):
+        raise ValueError("Config file must contain a JSON object")
+
+    unknown_keys = sorted(set(data) - CONFIG_KEYS)
+    if unknown_keys:
+        raise ValueError(f"Unknown config key(s): {', '.join(unknown_keys)}")
+    return data
+
+
+def _merge_config(args: Namespace, config: dict[str, Any]) -> Namespace:
+    for key, value in DEFAULTS.items():
+        if getattr(args, key) is None:
+            setattr(args, key, config.get(key, value))
+
+    for key, value in config.items():
+        if key not in DEFAULTS and getattr(args, key) is None:
+            setattr(args, key, value)
+
+    args.dry_run = bool(args.dry_run)
+    args.headless = bool(args.headless)
+    args.verbose = bool(args.verbose)
+    return args
+
+
+def _validate_args(parser: argparse.ArgumentParser, args: Namespace) -> None:
+    missing = [name for name in ("excel", "image") if not getattr(args, name)]
+    if missing:
+        parser.error(
+            f"missing required setting(s): {', '.join('--' + name for name in missing)}. "
+            "Either pass them on the command line or put them in config.json."
+        )
 
 
 def _write_report(results: list[BroadcastResult], report_path: str | Path) -> None:
@@ -73,6 +149,9 @@ def _print_preview(contacts: list[Contact], message_template: str | None) -> Non
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    config = _load_config(args.config) if args.config else {}
+    args = _merge_config(args, config)
+    _validate_args(parser, args)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(levelname)s: %(message)s")
 
     contacts = load_contacts(args.excel, default_region=args.default_region)
