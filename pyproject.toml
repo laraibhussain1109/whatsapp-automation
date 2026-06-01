@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "whatsapp-automation"
+version = "0.1.0"
+description = "Send WhatsApp messages with an image to contacts listed in an Excel file."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "selenium>=4.20.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0.0",
+]
+
+[project.scripts]
+whatsapp-broadcast = "whatsapp_automation.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["whatsapp_automation*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
