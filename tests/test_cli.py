@@ -62,3 +62,47 @@ def test_dry_run_report_marks_rows_as_not_sent(tmp_path: Path) -> None:
     report = report_path.read_text(encoding="utf-8")
     assert "DRY_RUN_NOT_SENT" in report
     assert "DRY RUN ONLY - not sent" in report
+
+
+def test_default_timeout_gives_whatsapp_web_more_time() -> None:
+    parser = build_parser()
+    args = parser.parse_args([])
+
+    merged = _merge_config(args, {})
+
+    assert merged.timeout == 180
+
+
+def test_whatsapp_start_failure_returns_friendly_message(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from whatsapp_automation import cli
+    from whatsapp_automation.excel import Contact
+    from whatsapp_automation.sender import WhatsAppLoginTimeoutError
+
+    class FailingSender:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        def __enter__(self) -> "FailingSender":
+            raise WhatsAppLoginTimeoutError("Timed out waiting for WhatsApp Web to load")
+
+        def __exit__(self, *_: object) -> None:
+            pass
+
+    monkeypatch.setattr(cli, "load_contacts", lambda *_args, **_kwargs: [Contact(row_number=2, phone="919876543210")])
+    monkeypatch.setattr(cli, "WhatsAppWebSender", FailingSender)
+
+    result = cli.main(
+        [
+            "--excel",
+            str(tmp_path / "contacts.xlsx"),
+            "--image",
+            str(tmp_path / "poster.jpg"),
+            "--message",
+            "Hello",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert result == 2
+    assert "no messages were sent" in output
+    assert "Timed out waiting for WhatsApp Web to load" in output

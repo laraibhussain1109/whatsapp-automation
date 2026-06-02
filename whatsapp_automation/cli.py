@@ -12,13 +12,13 @@ from pathlib import Path
 from typing import Any
 
 from .excel import Contact, load_contacts, render_message
-from .sender import BroadcastResult, WhatsAppWebSender
+from .sender import BroadcastResult, WhatsAppAutomationError, WhatsAppWebSender
 
 DEFAULTS = {
     "default_region": "IN",
     "browser": "chrome",
     "profile_dir": ".whatsapp_profile",
-    "timeout": 60,
+    "timeout": 180,
     "delay": 5,
     "dry_run": False,
     "headless": False,
@@ -68,7 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Dedicated browser profile directory. Scan the QR code once and it will be reused.",
     )
     parser.add_argument("--driver-path", help="Optional explicit path to chromedriver/msedgedriver.")
-    parser.add_argument("--timeout", type=int, help="Seconds to wait for WhatsApp Web elements.")
+    parser.add_argument("--timeout", type=int, help="Seconds to wait for WhatsApp Web login/page elements (default: 180).")
     parser.add_argument("--delay", type=float, help="Seconds to wait between contacts.")
     parser.add_argument("--dry-run", action="store_true", default=None, help="Validate contacts and print what would be sent without opening WhatsApp.")
     parser.add_argument("--headless", action="store_true", default=None, help="Run browser headless. Not recommended for first login.")
@@ -170,19 +170,29 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print("\nLIVE SEND MODE: WhatsApp Web will open and messages will be broadcast.")
         print("Close the browser window or press Ctrl+C immediately if this is not intended.\n")
-        with WhatsAppWebSender(
-            browser=args.browser,
-            profile_dir=args.profile_dir,
-            driver_path=args.driver_path,
-            timeout=args.timeout,
-            headless=args.headless,
-        ) as sender:
-            results = sender.broadcast(
-                contacts,
-                image_path=args.image,
-                message_template=args.message,
-                delay_seconds=args.delay,
-            )
+        try:
+            with WhatsAppWebSender(
+                browser=args.browser,
+                profile_dir=args.profile_dir,
+                driver_path=args.driver_path,
+                timeout=args.timeout,
+                headless=args.headless,
+            ) as sender:
+                results = sender.broadcast(
+                    contacts,
+                    image_path=args.image,
+                    message_template=args.message,
+                    delay_seconds=args.delay,
+                )
+        except WhatsAppAutomationError as exc:
+            print("\nERROR: WhatsApp did not start, so no messages were sent.")
+            print(str(exc))
+            print("\nTry this:")
+            print("  1. Open https://web.whatsapp.com manually in the same browser and confirm it loads.")
+            print("  2. If you see a QR code, scan it from WhatsApp on your phone.")
+            print("  3. Increase `timeout` in config.json to 300 if your internet/browser is slow.")
+            print("  4. Try changing `browser` in config.json to `edge` or `chrome`.")
+            return 2
 
     _write_report(results, args.report, dry_run=args.dry_run)
     successes = sum(1 for result in results if result.success)

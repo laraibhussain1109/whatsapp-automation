@@ -5,6 +5,7 @@
   "default_region": "IN",
   "browser": "chrome",
   "profile_dir": ".whatsapp_profile",
+  "timeout": 180,
   "delay": 8,
   "dry_run": true,
   "report": "broadcast_report.csv"

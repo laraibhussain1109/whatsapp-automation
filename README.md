@@ -26,6 +26,7 @@ In `config.json`, change these values:
   "excel": "contacts.xlsx",
   "image": "poster.jpg",
   "message": "Hello {name}, please see the attached image.",
+  "timeout": 180,
   "dry_run": true
 }
 ```
@@ -61,6 +62,19 @@ py -m whatsapp_automation --help
 5. If `dry_run` is `false`, the app opens WhatsApp Web in Chrome or Edge using a reusable browser profile at `.whatsapp_profile`.
 6. If WhatsApp asks for a QR code, scan it once. Future runs reuse the same profile.
 7. For each row, the app opens the WhatsApp chat, attaches the image, adds the message as the caption, clicks send, waits for the configured delay, and writes `broadcast_report.csv`.
+
+## If you see `Timed out waiting for WhatsApp Web to load`
+
+That means the app opened the browser but WhatsApp Web did not become ready before the timeout. **No broadcast has started at that point, so no messages were sent.**
+
+Try these steps:
+
+1. Open `https://web.whatsapp.com` manually in the same browser and confirm it loads.
+2. If WhatsApp shows a QR code, scan it from WhatsApp on your phone.
+3. Keep the browser window open and visible while the script runs.
+4. Increase `"timeout": 300` in `config.json` if your browser or internet is slow.
+5. Try changing `"browser": "chrome"` to `"browser": "edge"`, or the other way around.
+6. If the dedicated profile is stuck, close all automated browser windows and delete the `.whatsapp_profile` folder, then run again and scan the QR code.
 
 ## Important usage notes
 

@@ -24,6 +24,14 @@ class BroadcastResult:
     detail: str
 
 
+class WhatsAppAutomationError(RuntimeError):
+    """Base error for user-actionable WhatsApp automation failures."""
+
+
+class WhatsAppLoginTimeoutError(WhatsAppAutomationError):
+    """Raised when WhatsApp Web does not reach a logged-in state in time."""
+
+
 class WhatsAppWebSender:
     """Send messages and image attachments through an existing WhatsApp Web session."""
 
@@ -33,7 +41,7 @@ class WhatsAppWebSender:
         browser: str = "chrome",
         profile_dir: str | Path = ".whatsapp_profile",
         driver_path: str | None = None,
-        timeout: int = 60,
+        timeout: int = 180,
         headless: bool = False,
     ) -> None:
         self.browser = browser.lower()
@@ -93,26 +101,56 @@ class WhatsAppWebSender:
         return self.driver
 
     def _wait_for_login(self) -> None:
-        from selenium.common.exceptions import TimeoutException
+        from selenium.common.exceptions import WebDriverException
         from selenium.webdriver.common.by import By
-        from selenium.webdriver.support import expected_conditions as EC
-        from selenium.webdriver.support.ui import WebDriverWait
 
         driver = self._require_driver()
-        wait = WebDriverWait(driver, self.timeout)
-        try:
-            wait.until(
-                EC.any_of(
-                    EC.presence_of_element_located((By.CSS_SELECTOR, "div[role='textbox'][contenteditable='true']")),
-                    EC.presence_of_element_located((By.CSS_SELECTOR, "canvas[aria-label*='Scan']")),
-                )
-            )
-        except TimeoutException as exc:
-            raise TimeoutException("Timed out waiting for WhatsApp Web to load") from exc
+        deadline = time.monotonic() + self.timeout
+        qr_prompt_shown = False
+        while time.monotonic() < deadline:
+            if self._is_logged_in(By):
+                LOGGER.info("WhatsApp Web is loaded and logged in.")
+                return
 
-        if driver.find_elements(By.CSS_SELECTOR, "canvas[aria-label*='Scan']"):
-            LOGGER.info("Please scan the WhatsApp Web QR code in the opened browser window.")
-            wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "div[role='textbox'][contenteditable='true']")))
+            if self._has_qr_code(By) and not qr_prompt_shown:
+                LOGGER.info("A WhatsApp Web QR code is visible. Scan it with your phone to continue.")
+                qr_prompt_shown = True
+
+            try:
+                driver.execute_script("return document.readyState")
+            except WebDriverException:
+                pass
+            time.sleep(2)
+
+        raise WhatsAppLoginTimeoutError(
+            "Timed out waiting for WhatsApp Web to load or finish login. "
+            f"Waited {self.timeout} seconds. If a QR code is visible, scan it with your phone; "
+            "if the page is blank, check your internet connection, update Chrome/Edge, or try "
+            "switching the config.json browser value between 'chrome' and 'edge'. You can also "
+            "increase the config.json timeout value to 300."
+        )
+
+    def _is_logged_in(self, by: Any) -> bool:
+        driver = self._require_driver()
+        logged_in_selectors = (
+            "div[aria-label='Chat list']",
+            "div[data-testid='chat-list']",
+            "div[role='grid']",
+            "div[role='textbox'][contenteditable='true']",
+            "footer div[role='textbox'][contenteditable='true']",
+        )
+        return any(driver.find_elements(by.CSS_SELECTOR, selector) for selector in logged_in_selectors)
+
+    def _has_qr_code(self, by: Any) -> bool:
+        driver = self._require_driver()
+        qr_selectors = (
+            "canvas",
+            "div[data-testid='qrcode']",
+            "div[data-ref]",
+            "img[alt*='Scan']",
+            "canvas[aria-label*='Scan']",
+        )
+        return any(driver.find_elements(by.CSS_SELECTOR, selector) for selector in qr_selectors)
 
     def send_to_contact(self, contact: Contact, *, image_path: str | Path, message_template: str | None) -> BroadcastResult:
         """Open one chat, attach the image, add the caption, and send it."""
