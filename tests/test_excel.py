@@ -59,6 +59,10 @@ def test_normalize_phone_accepts_local_numbers_with_default_region() -> None:
     assert normalize_phone("9876543210", default_region="IN") == "919876543210"
 
 
+def test_normalize_phone_does_not_double_prefix_existing_country_code() -> None:
+    assert normalize_phone("919876543210", default_region="IN") == "919876543210"
+
+
 def test_render_message_uses_template_fields() -> None:
     contact = Contact(row_number=3, phone="919876543210", name="Asha", message="fallback")
     assert render_message("Hello {name} from row {row}", contact) == "Hello Asha from row 3"

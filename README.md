@@ -32,6 +32,8 @@ In `config.json`, change these values:
 
 Keep `"dry_run": true` for your first test. It validates the Excel file and creates a report without opening WhatsApp or sending messages. When the preview looks correct, change it to `false` and run `py run.py` again.
 
+When dry-run is enabled, the app now prints a large `DRY RUN MODE` warning and the final line says `No messages were broadcast`. A dry-run report row is also marked `DRY_RUN_NOT_SENT`.
+
 You can also double-click `start_windows.bat`; it runs `py run.py` from the correct folder and keeps the error message visible if something is wrong.
 
 ## If you accidentally ran `python __main__.py`
@@ -55,9 +57,10 @@ py -m whatsapp_automation --help
 1. You create an `.xlsx` contact file with phone numbers.
 2. You provide an image file such as `poster.jpg` or `poster.png`.
 3. You write one message in `config.json` or pass it on the command line.
-4. The app opens WhatsApp Web in Chrome or Edge using a reusable browser profile at `.whatsapp_profile`.
-5. If WhatsApp asks for a QR code, scan it once. Future runs reuse the same profile.
-6. For each row, the app opens the WhatsApp chat, attaches the image, adds the message as the caption, clicks send, waits for the configured delay, and writes `broadcast_report.csv`.
+4. If `dry_run` is `true`, the app stops after validation and reporting; it does **not** open WhatsApp and does **not** send anything.
+5. If `dry_run` is `false`, the app opens WhatsApp Web in Chrome or Edge using a reusable browser profile at `.whatsapp_profile`.
+6. If WhatsApp asks for a QR code, scan it once. Future runs reuse the same profile.
+7. For each row, the app opens the WhatsApp chat, attaches the image, adds the message as the caption, clicks send, waits for the configured delay, and writes `broadcast_report.csv`.
 
 ## Important usage notes
 
@@ -76,6 +79,8 @@ Create an `.xlsx` file with a header row. The phone column is required; name and
 | 9876543211 | Rahul | Hello Rahul, here is the poster. |
 
 Accepted phone column names include `phone`, `phone_number`, `number`, `mobile`, `mobile_number`, and `whatsapp`.
+
+For India (`"default_region": "IN"`), both local numbers like `9876543210` and already-country-coded numbers like `919876543210` are accepted. Already-country-coded numbers are not prefixed with `91` again.
 
 ## Command-line usage
 
@@ -120,4 +125,4 @@ If `message` is not provided, the tool uses the Excel `message`, `text`, or `cap
 
 ## Output report
 
-Every run writes `broadcast_report.csv` by default with the row number, normalized phone number, success status, and any error details. Use `"report": "my_report.csv"` in `config.json` or `--report my_report.csv` to choose another path.
+Every run writes `broadcast_report.csv` by default with the row number, normalized phone number, mode, success status, and any error details. Use `"report": "my_report.csv"` in `config.json` or `--report my_report.csv` to choose another path. If the `mode` column says `DRY_RUN_NOT_SENT`, those rows were validated only and were not broadcast.

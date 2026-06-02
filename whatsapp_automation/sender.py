@@ -184,7 +184,7 @@ class WhatsAppWebSender:
         for index, contact in enumerate(contacts, start=1):
             if dry_run:
                 preview = quote(render_message(message_template, contact))
-                detail = f"dry run URL: https://web.whatsapp.com/send?phone={contact.phone}&text={preview}"
+                detail = f"DRY RUN ONLY - not sent; preview URL: https://web.whatsapp.com/send?phone={contact.phone}&text={preview}"
                 results.append(BroadcastResult(contact, True, detail))
                 continue
 

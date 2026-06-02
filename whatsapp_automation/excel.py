@@ -109,7 +109,9 @@ def normalize_phone(value: object, default_region: str = "IN") -> str:
     """Return a WhatsApp-compatible international phone number without '+'.
 
     Local numbers are prefixed using ``--default-region``. For example, with the
-    default Indian region, ``9876543210`` becomes ``919876543210``.
+    default Indian region, ``9876543210`` becomes ``919876543210``. Numbers that
+    already include the default country code, such as ``919876543210``, are not
+    prefixed a second time.
     """
 
     raw = str(value or "").strip()
@@ -128,7 +130,10 @@ def normalize_phone(value: object, default_region: str = "IN") -> str:
         if country_code is None:
             raise ValueError(f"unsupported default region {default_region!r}; use an international +number instead")
         local_digits = raw.lstrip("0")
-        digits = f"{country_code}{local_digits}"
+        if local_digits.startswith(country_code) and 8 <= len(local_digits) <= 15:
+            digits = local_digits
+        else:
+            digits = f"{country_code}{local_digits}"
 
     if not digits.isdigit() or not 8 <= len(digits) <= 15:
         raise ValueError(f"invalid phone number {raw!r}")

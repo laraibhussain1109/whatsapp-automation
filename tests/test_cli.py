@@ -45,3 +45,20 @@ def test_cli_values_override_config_values() -> None:
     assert merged.excel == "from-cli.xlsx"
     assert merged.image == "from-cli.jpg"
     assert merged.browser == "chrome"
+
+
+def test_dry_run_report_marks_rows_as_not_sent(tmp_path: Path) -> None:
+    from whatsapp_automation.cli import _write_report
+    from whatsapp_automation.excel import Contact
+    from whatsapp_automation.sender import BroadcastResult
+
+    report_path = tmp_path / "report.csv"
+    _write_report(
+        [BroadcastResult(Contact(row_number=2, phone="919876543210"), True, "DRY RUN ONLY - not sent")],
+        report_path,
+        dry_run=True,
+    )
+
+    report = report_path.read_text(encoding="utf-8")
+    assert "DRY_RUN_NOT_SENT" in report
+    assert "DRY RUN ONLY - not sent" in report

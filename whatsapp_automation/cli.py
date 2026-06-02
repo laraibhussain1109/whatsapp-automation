@@ -119,16 +119,17 @@ def _validate_args(parser: argparse.ArgumentParser, args: Namespace) -> None:
         )
 
 
-def _write_report(results: list[BroadcastResult], report_path: str | Path) -> None:
+def _write_report(results: list[BroadcastResult], report_path: str | Path, *, dry_run: bool) -> None:
     path = Path(report_path)
     with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=("timestamp", "row", "phone", "name", "success", "detail"))
+        writer = csv.DictWriter(handle, fieldnames=("timestamp", "mode", "row", "phone", "name", "success", "detail"))
         writer.writeheader()
         timestamp = datetime.now().isoformat(timespec="seconds")
         for result in results:
             writer.writerow(
                 {
                     "timestamp": timestamp,
+                    "mode": "DRY_RUN_NOT_SENT" if dry_run else "SENT",
                     "row": result.contact.row_number,
                     "phone": result.contact.phone,
                     "name": result.contact.name or "",
@@ -158,11 +159,17 @@ def main(argv: list[str] | None = None) -> int:
     _print_preview(contacts, args.message)
 
     if args.dry_run:
+        print("\n" + "=" * 72)
+        print("DRY RUN MODE: no WhatsApp browser will open and no messages will be sent.")
+        print("Set dry_run to false in config.json, or remove --dry-run, to actually broadcast.")
+        print("=" * 72 + "\n")
         results = [
-            BroadcastResult(contact, True, f"dry run message: {render_message(args.message, contact)!r}")
+            BroadcastResult(contact, True, f"DRY RUN ONLY - not sent; message: {render_message(args.message, contact)!r}")
             for contact in contacts
         ]
     else:
+        print("\nLIVE SEND MODE: WhatsApp Web will open and messages will be broadcast.")
+        print("Close the browser window or press Ctrl+C immediately if this is not intended.\n")
         with WhatsAppWebSender(
             browser=args.browser,
             profile_dir=args.profile_dir,
@@ -177,8 +184,11 @@ def main(argv: list[str] | None = None) -> int:
                 delay_seconds=args.delay,
             )
 
-    _write_report(results, args.report)
+    _write_report(results, args.report, dry_run=args.dry_run)
     successes = sum(1 for result in results if result.success)
     failures = len(results) - successes
-    print(f"Finished. Success: {successes}, Failed: {failures}. Report: {args.report}")
+    if args.dry_run:
+        print(f"Dry run complete. Would send: {successes}, Invalid/failed: {failures}. No messages were broadcast. Report: {args.report}")
+    else:
+        print(f"Broadcast finished. Sent: {successes}, Failed: {failures}. Report: {args.report}")
     return 0 if failures == 0 else 1
