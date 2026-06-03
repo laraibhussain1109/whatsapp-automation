@@ -129,7 +129,7 @@ def _write_report(results: list[BroadcastResult], report_path: str | Path, *, dr
             writer.writerow(
                 {
                     "timestamp": timestamp,
-                    "mode": "DRY_RUN_NOT_SENT" if dry_run else "SENT",
+                    "mode": "DRY_RUN_NOT_SENT" if dry_run else "LIVE_SEND",
                     "row": result.contact.row_number,
                     "phone": result.contact.phone,
                     "name": result.contact.name or "",
@@ -200,5 +200,5 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         print(f"Dry run complete. Would send: {successes}, Invalid/failed: {failures}. No messages were broadcast. Report: {args.report}")
     else:
-        print(f"Broadcast finished. Sent: {successes}, Failed: {failures}. Report: {args.report}")
+        print(f"Broadcast finished. Successful sends: {successes}, Failed: {failures}. Report: {args.report}")
     return 0 if failures == 0 else 1

@@ -35,6 +35,41 @@ class WhatsAppLoginTimeoutError(WhatsAppAutomationError):
 class WhatsAppWebSender:
     """Send messages and image attachments through an existing WhatsApp Web session."""
 
+    ATTACH_BUTTON_SELECTORS = (
+        "button[aria-label='Attach']",
+        "div[aria-label='Attach']",
+        "span[data-icon='plus-rounded']",
+        "span[data-icon='plus']",
+        "span[data-icon='clip']",
+        "div[title='Attach']",
+    )
+    FILE_INPUT_SELECTORS = (
+        "input[type='file'][accept*='image']",
+        "input[type='file'][accept*='video']",
+        "input[type='file']",
+    )
+    CAPTION_BOX_SELECTORS = (
+        "div[aria-placeholder='Add a caption'][contenteditable='true']",
+        "div[aria-label='Add a caption'][contenteditable='true']",
+        "div[role='textbox'][contenteditable='true']",
+    )
+    CHAT_BOX_SELECTORS = (
+        "footer div[role='textbox'][contenteditable='true']",
+        "div[aria-placeholder='Type a message'][contenteditable='true']",
+        "div[aria-label='Type a message'][contenteditable='true']",
+        "div[data-testid='conversation-compose-box-input']",
+    )
+    SEND_BUTTON_SELECTORS = (
+        "button[aria-label='Send']",
+        "div[aria-label='Send']",
+        "span[data-icon='send']",
+        "span[data-icon='wds-ic-send-filled']",
+    )
+    INVALID_NUMBER_SELECTORS = (
+        "div[role='dialog']",
+        "div[data-testid='popup-controls-ok']",
+    )
+
     def __init__(
         self,
         *,
@@ -100,6 +135,9 @@ class WhatsAppWebSender:
             raise RuntimeError("Browser is not started")
         return self.driver
 
+    def _action_timeout(self) -> int:
+        return max(20, min(60, self.timeout // 3))
+
     def _wait_for_login(self) -> None:
         from selenium.common.exceptions import WebDriverException
         from selenium.webdriver.common.by import By
@@ -152,13 +190,71 @@ class WhatsAppWebSender:
         )
         return any(driver.find_elements(by.CSS_SELECTOR, selector) for selector in qr_selectors)
 
+    def _find_first(self, by: Any, selectors: tuple[str, ...]) -> Any | None:
+        driver = self._require_driver()
+        for selector in selectors:
+            elements = driver.find_elements(by.CSS_SELECTOR, selector)
+            if elements:
+                return elements[-1]
+        return None
+
+    def _click(self, element: Any) -> None:
+        driver = self._require_driver()
+        try:
+            element.click()
+        except Exception:
+            driver.execute_script("arguments[0].click();", element)
+
+    def _wait_for_selector(self, by: Any, selectors: tuple[str, ...], *, description: str) -> Any:
+        from selenium.common.exceptions import TimeoutException
+        from selenium.webdriver.support.ui import WebDriverWait
+
+        def locate(_: Any) -> Any | bool:
+            return self._find_first(by, selectors) or False
+
+        try:
+            return WebDriverWait(self._require_driver(), self._action_timeout()).until(locate)
+        except TimeoutException as exc:
+            joined = "; ".join(selectors)
+            raise TimeoutException(f"{description} was not found. Tried selectors: {joined}") from exc
+
+    def _wait_for_chat_ready(self, by: Any, contact: Contact) -> None:
+        from selenium.common.exceptions import TimeoutException
+        from selenium.webdriver.support.ui import WebDriverWait
+
+        def chat_or_error(_: Any) -> bool:
+            if self._find_first(by, self.CHAT_BOX_SELECTORS):
+                return True
+            dialogs = self._require_driver().find_elements(by.CSS_SELECTOR, "div[role='dialog']")
+            if dialogs:
+                dialog_text = " ".join(dialog.text for dialog in dialogs if dialog.text).strip()
+                if "invalid" in dialog_text.lower() or "phone" in dialog_text.lower():
+                    raise TimeoutException(f"number may be invalid or not on WhatsApp: {dialog_text}")
+            return False
+
+        try:
+            WebDriverWait(self._require_driver(), self._action_timeout()).until(chat_or_error)
+        except TimeoutException as exc:
+            screenshot = self._save_debug_screenshot(contact)
+            detail = f"chat did not open; verify the number has WhatsApp. {exc.msg}"
+            if screenshot:
+                detail += f" Debug screenshot: {screenshot}"
+            raise TimeoutException(detail) from exc
+
+    def _save_debug_screenshot(self, contact: Contact) -> str | None:
+        driver = self._require_driver()
+        try:
+            path = Path(f"whatsapp_debug_row_{contact.row_number}.png").resolve()
+            driver.save_screenshot(str(path))
+            return str(path)
+        except Exception:
+            return None
+
     def send_to_contact(self, contact: Contact, *, image_path: str | Path, message_template: str | None) -> BroadcastResult:
         """Open one chat, attach the image, add the caption, and send it."""
 
-        from selenium.common.exceptions import TimeoutException
+        from selenium.common.exceptions import TimeoutException, WebDriverException
         from selenium.webdriver.common.by import By
-        from selenium.webdriver.support import expected_conditions as EC
-        from selenium.webdriver.support.ui import WebDriverWait
 
         driver = self._require_driver()
         image = Path(image_path).expanduser().resolve()
@@ -166,46 +262,39 @@ class WhatsAppWebSender:
             raise FileNotFoundError(f"Image file not found: {image}")
 
         message = render_message(message_template, contact)
-        url = f"https://web.whatsapp.com/send?phone={contact.phone}"
-        driver.get(url)
-        wait = WebDriverWait(driver, self.timeout)
+        driver.get(f"https://web.whatsapp.com/send?phone={contact.phone}")
 
         try:
-            wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "footer div[role='textbox'][contenteditable='true']")))
-        except TimeoutException:
-            return BroadcastResult(contact, False, "chat did not open; verify the number has WhatsApp")
+            self._wait_for_chat_ready(By, contact)
+            attach_button = self._find_first(By, self.ATTACH_BUTTON_SELECTORS)
+            if attach_button is not None:
+                self._click(attach_button)
+                time.sleep(1)
 
-        try:
-            attach_button = wait.until(
-                EC.element_to_be_clickable(
-                    (By.CSS_SELECTOR, "span[data-icon='plus'], span[data-icon='clip'], div[title='Attach']")
-                )
-            )
-            attach_button.click()
-            file_input = wait.until(
-                EC.presence_of_element_located(
-                    (By.CSS_SELECTOR, "input[type='file'][accept*='image'], input[type='file']")
-                )
-            )
+            file_input = self._wait_for_selector(By, self.FILE_INPUT_SELECTORS, description="image/video upload input")
             file_input.send_keys(str(image))
 
             if message:
-                caption_box = wait.until(
-                    EC.presence_of_element_located(
-                        (By.CSS_SELECTOR, "div[role='textbox'][contenteditable='true'][aria-label*='caption' i], div[role='textbox'][contenteditable='true']")
-                    )
-                )
+                caption_box = self._wait_for_selector(By, self.CAPTION_BOX_SELECTORS, description="media caption box")
                 caption_box.click()
                 caption_box.send_keys(message)
 
-            send_button = wait.until(
-                EC.element_to_be_clickable((By.CSS_SELECTOR, "span[data-icon='send'], span[data-icon='wds-ic-send-filled']"))
-            )
-            send_button.click()
+            send_button = self._wait_for_selector(By, self.SEND_BUTTON_SELECTORS, description="media send button")
+            self._click(send_button)
             time.sleep(2)
             return BroadcastResult(contact, True, "sent")
         except TimeoutException as exc:
-            return BroadcastResult(contact, False, f"send controls were not found: {exc.msg}")
+            screenshot = self._save_debug_screenshot(contact)
+            detail = exc.msg or str(exc) or "WhatsApp controls were not found"
+            if screenshot:
+                detail = f"{detail} Debug screenshot: {screenshot}"
+            return BroadcastResult(contact, False, detail)
+        except WebDriverException as exc:
+            screenshot = self._save_debug_screenshot(contact)
+            detail = f"browser error while sending: {exc.msg or exc}"
+            if screenshot:
+                detail = f"{detail} Debug screenshot: {screenshot}"
+            return BroadcastResult(contact, False, detail)
 
     def broadcast(
         self,

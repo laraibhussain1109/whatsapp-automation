@@ -7,3 +7,5 @@ broadcast_report.csv
 *.egg-info/
 
 config.json
+
+whatsapp_debug_row_*.png

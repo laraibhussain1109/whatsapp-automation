@@ -61,7 +61,19 @@ py -m whatsapp_automation --help
 4. If `dry_run` is `true`, the app stops after validation and reporting; it does **not** open WhatsApp and does **not** send anything.
 5. If `dry_run` is `false`, the app opens WhatsApp Web in Chrome or Edge using a reusable browser profile at `.whatsapp_profile`.
 6. If WhatsApp asks for a QR code, scan it once. Future runs reuse the same profile.
-7. For each row, the app opens the WhatsApp chat, attaches the image, adds the message as the caption, clicks send, waits for the configured delay, and writes `broadcast_report.csv`.
+7. For each row, the app opens the WhatsApp chat, attaches the image, adds the message as the caption, clicks send, waits for the configured delay, and writes `broadcast_report.csv`. Failed rows now include the exact missing WhatsApp control and a `whatsapp_debug_row_*.png` screenshot when possible.
+
+## If rows fail with `controls were not found` or `upload input was not found`
+
+That means WhatsApp Web opened, but the app could not find one of the buttons/fields needed for the current WhatsApp Web layout. Check the `detail` column in `broadcast_report.csv`; it will say which control was missing and may include a debug screenshot path such as `whatsapp_debug_row_2.png`.
+
+Try these steps:
+
+1. Open the screenshot path from the report to see what WhatsApp was showing.
+2. Make sure the image path in `config.json` points to a real `.jpg`, `.jpeg`, or `.png` file.
+3. Manually open the same contact in WhatsApp Web once; if WhatsApp shows an invalid-number popup, fix that Excel row.
+4. Update Chrome/Edge and try again, or switch `"browser"` between `"chrome"` and `"edge"`.
+5. Close automated browser windows, delete `.whatsapp_profile`, run again, and scan the QR code fresh if the profile appears stuck.
 
 ## If you see `Timed out waiting for WhatsApp Web to load`
 
@@ -139,4 +151,4 @@ If `message` is not provided, the tool uses the Excel `message`, `text`, or `cap
 
 ## Output report
 
-Every run writes `broadcast_report.csv` by default with the row number, normalized phone number, mode, success status, and any error details. Use `"report": "my_report.csv"` in `config.json` or `--report my_report.csv` to choose another path. If the `mode` column says `DRY_RUN_NOT_SENT`, those rows were validated only and were not broadcast.
+Every run writes `broadcast_report.csv` by default with the row number, normalized phone number, mode, success status, and any error details. Use `"report": "my_report.csv"` in `config.json` or `--report my_report.csv` to choose another path. If the `mode` column says `DRY_RUN_NOT_SENT`, those rows were validated only and were not broadcast. If it says `LIVE_SEND`, the app attempted a real send; check `success` and `detail` for each row.

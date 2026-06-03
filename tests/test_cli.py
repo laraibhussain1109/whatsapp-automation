@@ -106,3 +106,20 @@ def test_whatsapp_start_failure_returns_friendly_message(monkeypatch: pytest.Mon
     assert result == 2
     assert "no messages were sent" in output
     assert "Timed out waiting for WhatsApp Web to load" in output
+
+
+def test_live_report_marks_rows_as_live_send(tmp_path: Path) -> None:
+    from whatsapp_automation.cli import _write_report
+    from whatsapp_automation.excel import Contact
+    from whatsapp_automation.sender import BroadcastResult
+
+    report_path = tmp_path / "report.csv"
+    _write_report(
+        [BroadcastResult(Contact(row_number=2, phone="919876543210"), False, "media send button was not found")],
+        report_path,
+        dry_run=False,
+    )
+
+    report = report_path.read_text(encoding="utf-8")
+    assert "LIVE_SEND" in report
+    assert "media send button was not found" in report
