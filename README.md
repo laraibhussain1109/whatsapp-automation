@@ -65,12 +65,12 @@ py -m whatsapp_automation --help
 
 ## If rows fail with `controls were not found` or `upload input was not found`
 
-That means WhatsApp Web opened, but the app could not find or click one of the buttons/fields needed for the current WhatsApp Web layout. Check the `detail` column in `broadcast_report.csv`; it will say which control was missing and may include a debug screenshot path such as `whatsapp_debug_row_2.png`. The sender now selects WhatsApp's photo/video file input, blocks `.webp` so broadcasts do not go as stickers, and sends Enter directly to the caption box first; button clicks are only fallback paths if Enter does not close the preview.
+That means WhatsApp Web opened, but the app could not complete one of the media-send steps. The sender now follows the same flow a person would use on Windows: copy the `.jpg`/`.png` image to the Windows clipboard, paste it into the WhatsApp message box, type the caption, and send Enter directly to the caption box. The older attach-menu flow is only a fallback if clipboard paste is unavailable. The app also blocks `.webp` so broadcasts do not go as stickers.
 
 Try these steps:
 
-1. Open the screenshot path from the report to see what WhatsApp was showing. If the image preview is visible with the black circular send button at bottom-right, rerun with this version; the sender now sends Enter directly to the caption box first, then uses selector/position fallbacks only if Enter fails.
-2. If the screenshot shows the attachment menu with `Photos & videos`, rerun with this version; hidden photo/video file inputs in that menu are now accepted instead of being filtered out.
+1. Open the screenshot path from the report to see what WhatsApp was showing. If the image preview is visible with the black circular send button at bottom-right, rerun with this version; the sender now pastes from the clipboard and sends Enter directly to the caption box first.
+2. If the report says clipboard paste failed, make sure Windows PowerShell is available (`powershell` in Command Prompt) because it is used to place the image on the clipboard.
 3. Make sure the image path in `config.json` points to a real `.jpg`, `.jpeg`, or `.png` file. Do not use `.webp`, because WhatsApp can treat WebP files as stickers.
 4. Manually open the same contact in WhatsApp Web once; if WhatsApp shows an invalid-number popup, fix that Excel row.
 5. Update Chrome/Edge and try again, or switch `"browser"` between `"chrome"` and `"edge"`.

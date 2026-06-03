@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import shutil
+import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -296,6 +298,65 @@ class WhatsAppWebSender:
                 require_displayed=False,
             )
 
+    def _copy_image_to_clipboard(self, image: Path) -> bool:
+        """Copy an image to the Windows clipboard so WhatsApp receives it as pasted media."""
+
+        powershell = shutil.which("powershell") or shutil.which("powershell.exe") or shutil.which("pwsh")
+        if powershell is None:
+            return False
+
+        escaped_path = str(image).replace("'", "''")
+        script = (
+            "$ErrorActionPreference = 'Stop'; "
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "Add-Type -AssemblyName System.Drawing; "
+            f"$imagePath = '{escaped_path}'; "
+            "$image = [System.Drawing.Image]::FromFile($imagePath); "
+            "try { [System.Windows.Forms.Clipboard]::SetImage($image) } finally { $image.Dispose() }"
+        )
+        command = [powershell, "-NoProfile"]
+        if Path(powershell).name.lower().startswith("powershell"):
+            command.append("-STA")
+        command.extend(["-Command", script])
+        try:
+            subprocess.run(command, check=True, capture_output=True, text=True, timeout=20)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
+            LOGGER.warning("Could not copy image to clipboard; falling back to attachment input: %s", exc)
+            return False
+        return True
+
+    def _paste_image_from_clipboard(self, by: Any, image: Path) -> bool:
+        from selenium.common.exceptions import TimeoutException
+        from selenium.webdriver.common.action_chains import ActionChains
+        from selenium.webdriver.common.keys import Keys
+        from selenium.webdriver.support.ui import WebDriverWait
+
+        if not self._copy_image_to_clipboard(image):
+            return False
+
+        chat_box = self._wait_for_selector(by, self.CHAT_BOX_SELECTORS, description="message text box")
+        chat_box.click()
+        ActionChains(self._require_driver()).key_down(Keys.CONTROL).send_keys("v").key_up(Keys.CONTROL).perform()
+
+        try:
+            WebDriverWait(self._require_driver(), self._action_timeout()).until(
+                lambda _: self._is_media_preview_open() or self._find_first(by, self.CAPTION_BOX_SELECTORS)
+            )
+        except TimeoutException:
+            LOGGER.warning("Pasting image from clipboard did not open WhatsApp media preview; falling back to attachment input.")
+            return False
+        return True
+
+    def _attach_image_from_file_input(self, by: Any, image: Path) -> None:
+        attach_button = self._find_first(by, self.ATTACH_BUTTON_SELECTORS)
+        if attach_button is not None:
+            self._click(attach_button)
+            time.sleep(1)
+
+        file_input = self._wait_for_photo_video_input(by)
+        file_input.send_keys(str(image))
+        time.sleep(2)
+
     def _find_bottom_right_send_button(self) -> Any | None:
         driver = self._require_driver()
         return driver.execute_script(
@@ -487,14 +548,8 @@ class WhatsAppWebSender:
 
             driver.get(f"https://web.whatsapp.com/send?phone={contact.phone}")
             self._wait_for_chat_ready(By, contact)
-            attach_button = self._find_first(By, self.ATTACH_BUTTON_SELECTORS)
-            if attach_button is not None:
-                self._click(attach_button)
-                time.sleep(1)
-
-            file_input = self._wait_for_photo_video_input(By)
-            file_input.send_keys(str(image))
-            time.sleep(2)
+            if not self._paste_image_from_clipboard(By, image):
+                self._attach_image_from_file_input(By, image)
 
             caption_box = None
             if message:

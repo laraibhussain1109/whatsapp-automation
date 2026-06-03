@@ -110,3 +110,27 @@ def test_press_enter_targets_caption_box_before_global_fallback(monkeypatch) -> 
 
     assert target.clicked is True
     assert target.sent_keys == ["<ENTER>"]
+
+
+def test_copy_image_to_clipboard_uses_windows_image_clipboard(monkeypatch, tmp_path) -> None:
+    image = tmp_path / "poster.jpg"
+    image.write_bytes(b"not a real image for this unit test")
+    captured: dict[str, object] = {}
+
+    monkeypatch.setattr("whatsapp_automation.sender.shutil.which", lambda name: "powershell" if name == "powershell" else None)
+
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        captured["kwargs"] = kwargs
+        return object()
+
+    monkeypatch.setattr("whatsapp_automation.sender.subprocess.run", fake_run)
+
+    assert WhatsAppWebSender()._copy_image_to_clipboard(image) is True
+    command = captured["command"]
+    assert command[:3] == ["powershell", "-NoProfile", "-STA"]
+    script = command[-1]
+    assert "System.Windows.Forms.Clipboard" in script
+    assert "SetImage" in script
+    assert str(image) in script
+    assert captured["kwargs"]["timeout"] == 20
