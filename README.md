@@ -65,11 +65,11 @@ py -m whatsapp_automation --help
 
 ## If rows fail with `controls were not found` or `upload input was not found`
 
-That means WhatsApp Web opened, but the app could not find one of the buttons/fields needed for the current WhatsApp Web layout. Check the `detail` column in `broadcast_report.csv`; it will say which control was missing and may include a debug screenshot path such as `whatsapp_debug_row_2.png`.
+That means WhatsApp Web opened, but the app could not find or click one of the buttons/fields needed for the current WhatsApp Web layout. Check the `detail` column in `broadcast_report.csv`; it will say which control was missing and may include a debug screenshot path such as `whatsapp_debug_row_2.png`. The sender now also tries the bottom-right preview button, which is the large black circular send button shown after an image is attached.
 
 Try these steps:
 
-1. Open the screenshot path from the report to see what WhatsApp was showing.
+1. Open the screenshot path from the report to see what WhatsApp was showing. If the image preview is visible with the black circular send button at bottom-right, rerun with this version; that button is now handled by a positional fallback.
 2. Make sure the image path in `config.json` points to a real `.jpg`, `.jpeg`, or `.png` file.
 3. Manually open the same contact in WhatsApp Web once; if WhatsApp shows an invalid-number popup, fix that Excel row.
 4. Update Chrome/Edge and try again, or switch `"browser"` between `"chrome"` and `"edge"`.

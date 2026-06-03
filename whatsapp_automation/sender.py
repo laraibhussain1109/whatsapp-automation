@@ -62,8 +62,15 @@ class WhatsAppWebSender:
     SEND_BUTTON_SELECTORS = (
         "button[aria-label='Send']",
         "div[aria-label='Send']",
+        "div[aria-label='Send'][role='button']",
         "span[data-icon='send']",
         "span[data-icon='wds-ic-send-filled']",
+    )
+    SEND_BUTTON_XPATHS = (
+        "//button[@aria-label='Send']",
+        "//div[@aria-label='Send' and @role='button']",
+        "//span[@data-icon='send']/ancestor::*[@role='button' or self::button][1]",
+        "//span[@data-icon='wds-ic-send-filled']/ancestor::*[@role='button' or self::button][1]",
     )
     INVALID_NUMBER_SELECTORS = (
         "div[role='dialog']",
@@ -193,17 +200,32 @@ class WhatsAppWebSender:
     def _find_first(self, by: Any, selectors: tuple[str, ...]) -> Any | None:
         driver = self._require_driver()
         for selector in selectors:
-            elements = driver.find_elements(by.CSS_SELECTOR, selector)
+            elements = [element for element in driver.find_elements(by.CSS_SELECTOR, selector) if element.is_displayed()]
+            if elements:
+                return elements[-1]
+        return None
+
+    def _find_first_xpath(self, by: Any, xpaths: tuple[str, ...]) -> Any | None:
+        driver = self._require_driver()
+        for xpath in xpaths:
+            elements = [element for element in driver.find_elements(by.XPATH, xpath) if element.is_displayed()]
             if elements:
                 return elements[-1]
         return None
 
     def _click(self, element: Any) -> None:
         driver = self._require_driver()
+        clickable = driver.execute_script(
+            """
+            const element = arguments[0];
+            return element.closest('button,[role="button"],div[aria-label="Send"]') || element;
+            """,
+            element,
+        )
         try:
-            element.click()
+            clickable.click()
         except Exception:
-            driver.execute_script("arguments[0].click();", element)
+            driver.execute_script("arguments[0].click();", clickable)
 
     def _wait_for_selector(self, by: Any, selectors: tuple[str, ...], *, description: str) -> Any:
         from selenium.common.exceptions import TimeoutException
@@ -217,6 +239,44 @@ class WhatsAppWebSender:
         except TimeoutException as exc:
             joined = "; ".join(selectors)
             raise TimeoutException(f"{description} was not found. Tried selectors: {joined}") from exc
+
+    def _find_bottom_right_send_button(self) -> Any | None:
+        driver = self._require_driver()
+        return driver.execute_script(
+            """
+            const candidates = [...document.querySelectorAll('button,[role="button"],div[aria-label="Send"]')];
+            const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
+            const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+            const visible = candidates
+              .map((element) => ({ element, rect: element.getBoundingClientRect() }))
+              .filter(({ rect }) => rect.width > 20 && rect.height > 20)
+              .filter(({ rect }) => rect.left > viewportWidth * 0.70 && rect.top > viewportHeight * 0.60)
+              .sort((a, b) => (b.rect.bottom - a.rect.bottom) || (b.rect.right - a.rect.right));
+            return visible.length ? visible[0].element : null;
+            """
+        )
+
+    def _wait_for_send_button(self, by: Any) -> Any:
+        from selenium.common.exceptions import TimeoutException
+        from selenium.webdriver.support.ui import WebDriverWait
+
+        def locate(_: Any) -> Any | bool:
+            return (
+                self._find_first(by, self.SEND_BUTTON_SELECTORS)
+                or self._find_first_xpath(by, self.SEND_BUTTON_XPATHS)
+                or self._find_bottom_right_send_button()
+                or False
+            )
+
+        try:
+            return WebDriverWait(self._require_driver(), self._action_timeout()).until(locate)
+        except TimeoutException as exc:
+            css = "; ".join(self.SEND_BUTTON_SELECTORS)
+            xpaths = "; ".join(self.SEND_BUTTON_XPATHS)
+            raise TimeoutException(
+                "media send button was not found. The image preview may be open, but WhatsApp's "
+                f"send button did not match known selectors. Tried CSS: {css}. Tried XPath: {xpaths}."
+            ) from exc
 
     def _wait_for_chat_ready(self, by: Any, contact: Contact) -> None:
         from selenium.common.exceptions import TimeoutException
@@ -273,13 +333,14 @@ class WhatsAppWebSender:
 
             file_input = self._wait_for_selector(By, self.FILE_INPUT_SELECTORS, description="image/video upload input")
             file_input.send_keys(str(image))
+            time.sleep(2)
 
             if message:
                 caption_box = self._wait_for_selector(By, self.CAPTION_BOX_SELECTORS, description="media caption box")
                 caption_box.click()
                 caption_box.send_keys(message)
 
-            send_button = self._wait_for_selector(By, self.SEND_BUTTON_SELECTORS, description="media send button")
+            send_button = self._wait_for_send_button(By)
             self._click(send_button)
             time.sleep(2)
             return BroadcastResult(contact, True, "sent")
