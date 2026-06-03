@@ -197,18 +197,22 @@ class WhatsAppWebSender:
         )
         return any(driver.find_elements(by.CSS_SELECTOR, selector) for selector in qr_selectors)
 
-    def _find_first(self, by: Any, selectors: tuple[str, ...]) -> Any | None:
+    def _find_first(self, by: Any, selectors: tuple[str, ...], *, require_displayed: bool = True) -> Any | None:
         driver = self._require_driver()
         for selector in selectors:
-            elements = [element for element in driver.find_elements(by.CSS_SELECTOR, selector) if element.is_displayed()]
+            elements = driver.find_elements(by.CSS_SELECTOR, selector)
+            if require_displayed:
+                elements = [element for element in elements if element.is_displayed()]
             if elements:
                 return elements[-1]
         return None
 
-    def _find_first_xpath(self, by: Any, xpaths: tuple[str, ...]) -> Any | None:
+    def _find_first_xpath(self, by: Any, xpaths: tuple[str, ...], *, require_displayed: bool = True) -> Any | None:
         driver = self._require_driver()
         for xpath in xpaths:
-            elements = [element for element in driver.find_elements(by.XPATH, xpath) if element.is_displayed()]
+            elements = driver.find_elements(by.XPATH, xpath)
+            if require_displayed:
+                elements = [element for element in elements if element.is_displayed()]
             if elements:
                 return elements[-1]
         return None
@@ -227,18 +231,26 @@ class WhatsAppWebSender:
         except Exception:
             driver.execute_script("arguments[0].click();", clickable)
 
-    def _wait_for_selector(self, by: Any, selectors: tuple[str, ...], *, description: str) -> Any:
+    def _wait_for_selector(
+        self,
+        by: Any,
+        selectors: tuple[str, ...],
+        *,
+        description: str,
+        require_displayed: bool = True,
+    ) -> Any:
         from selenium.common.exceptions import TimeoutException
         from selenium.webdriver.support.ui import WebDriverWait
 
         def locate(_: Any) -> Any | bool:
-            return self._find_first(by, selectors) or False
+            return self._find_first(by, selectors, require_displayed=require_displayed) or False
 
         try:
             return WebDriverWait(self._require_driver(), self._action_timeout()).until(locate)
         except TimeoutException as exc:
             joined = "; ".join(selectors)
-            raise TimeoutException(f"{description} was not found. Tried selectors: {joined}") from exc
+            visibility = "visible " if require_displayed else ""
+            raise TimeoutException(f"{description} {visibility}was not found. Tried selectors: {joined}") from exc
 
     def _find_bottom_right_send_button(self) -> Any | None:
         driver = self._require_driver()
@@ -331,7 +343,12 @@ class WhatsAppWebSender:
                 self._click(attach_button)
                 time.sleep(1)
 
-            file_input = self._wait_for_selector(By, self.FILE_INPUT_SELECTORS, description="image/video upload input")
+            file_input = self._wait_for_selector(
+                By,
+                self.FILE_INPUT_SELECTORS,
+                description="image/video upload input",
+                require_displayed=False,
+            )
             file_input.send_keys(str(image))
             time.sleep(2)
 

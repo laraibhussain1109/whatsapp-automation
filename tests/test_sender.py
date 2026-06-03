@@ -27,3 +27,22 @@ def test_bottom_right_send_fallback_script_targets_preview_button() -> None:
     sender.driver = FakeDriver()
 
     assert sender._find_bottom_right_send_button() is None
+
+
+def test_file_inputs_do_not_need_to_be_visible() -> None:
+    class FakeElement:
+        def is_displayed(self) -> bool:
+            return False
+
+    class FakeDriver:
+        def find_elements(self, by: str, selector: str) -> list[FakeElement]:
+            return [FakeElement()] if selector == "input[type='file']" else []
+
+    class FakeBy:
+        CSS_SELECTOR = "css selector"
+
+    sender = WhatsAppWebSender()
+    sender.driver = FakeDriver()
+
+    assert sender._find_first(FakeBy, ("input[type='file']",), require_displayed=False) is not None
+    assert sender._find_first(FakeBy, ("input[type='file']",), require_displayed=True) is None
