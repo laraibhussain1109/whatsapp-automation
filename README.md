@@ -65,13 +65,13 @@ py -m whatsapp_automation --help
 
 ## If rows fail with `controls were not found` or `upload input was not found`
 
-That means WhatsApp Web opened, but the app could not find or click one of the buttons/fields needed for the current WhatsApp Web layout. Check the `detail` column in `broadcast_report.csv`; it will say which control was missing and may include a debug screenshot path such as `whatsapp_debug_row_2.png`. The sender now also handles WhatsApp's hidden image upload input from the open attachment menu, tries the bottom-right preview button shown after an image is attached, and presses Enter as a final media-send fallback if the preview remains open.
+That means WhatsApp Web opened, but the app could not find or click one of the buttons/fields needed for the current WhatsApp Web layout. Check the `detail` column in `broadcast_report.csv`; it will say which control was missing and may include a debug screenshot path such as `whatsapp_debug_row_2.png`. The sender now selects WhatsApp's photo/video file input, blocks `.webp` so broadcasts do not go as stickers, and sends the media preview with Enter first; button clicks are only fallback paths if Enter does not close the preview.
 
 Try these steps:
 
-1. Open the screenshot path from the report to see what WhatsApp was showing. If the image preview is visible with the black circular send button at bottom-right, rerun with this version; that button is now handled by selector, positional, and Enter-key fallbacks.
-2. If the screenshot shows the attachment menu with `Photos & videos`, rerun with this version; hidden file inputs in that menu are now accepted instead of being filtered out.
-3. Make sure the image path in `config.json` points to a real `.jpg`, `.jpeg`, or `.png` file.
+1. Open the screenshot path from the report to see what WhatsApp was showing. If the image preview is visible with the black circular send button at bottom-right, rerun with this version; the sender now presses Enter first from the preview, then uses selector/position fallbacks only if Enter fails.
+2. If the screenshot shows the attachment menu with `Photos & videos`, rerun with this version; hidden photo/video file inputs in that menu are now accepted instead of being filtered out.
+3. Make sure the image path in `config.json` points to a real `.jpg`, `.jpeg`, or `.png` file. Do not use `.webp`, because WhatsApp can treat WebP files as stickers.
 4. Manually open the same contact in WhatsApp Web once; if WhatsApp shows an invalid-number popup, fix that Excel row.
 5. Update Chrome/Edge and try again, or switch `"browser"` between `"chrome"` and `"edge"`.
 6. Close automated browser windows, delete `.whatsapp_profile`, run again, and scan the QR code fresh if the profile appears stuck.

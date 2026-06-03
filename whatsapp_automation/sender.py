@@ -48,6 +48,7 @@ class WhatsAppWebSender:
         "input[type='file'][accept*='video']",
         "input[type='file']",
     )
+    IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png")
     CAPTION_BOX_SELECTORS = (
         "div[aria-placeholder='Add a caption'][contenteditable='true']",
         "div[aria-label='Add a caption'][contenteditable='true']",
@@ -257,6 +258,44 @@ class WhatsAppWebSender:
             visibility = "visible " if require_displayed else ""
             raise TimeoutException(f"{description} {visibility}was not found. Tried selectors: {joined}") from exc
 
+    def _find_photo_video_input(self) -> Any | None:
+        driver = self._require_driver()
+        return driver.execute_script(
+            """
+            const inputs = [...document.querySelectorAll('input[type="file"]')];
+            const scored = inputs.map((input, index) => {
+              const accept = (input.getAttribute('accept') || '').toLowerCase();
+              let score = 0;
+              if (accept.includes('image/') || accept.includes('image/*')) score += 20;
+              if (accept.includes('video/') || accept.includes('video/*')) score += 8;
+              if (accept.includes('jpeg') || accept.includes('jpg') || accept.includes('png')) score += 6;
+              if (accept.includes('webp') && !accept.includes('jpeg') && !accept.includes('jpg') && !accept.includes('png')) score -= 50;
+              if (accept.includes('application') || accept.includes('pdf')) score -= 10;
+              if (!accept) score -= 20;
+              return { input, score, index, accept };
+            }).filter(({ score }) => score > 0);
+            scored.sort((a, b) => (b.score - a.score) || (b.index - a.index));
+            return scored.length ? scored[0].input : null;
+            """
+        )
+
+    def _wait_for_photo_video_input(self, by: Any) -> Any:
+        from selenium.common.exceptions import TimeoutException
+        from selenium.webdriver.support.ui import WebDriverWait
+
+        def locate(_: Any) -> Any | bool:
+            return self._find_photo_video_input() or False
+
+        try:
+            return WebDriverWait(self._require_driver(), self._action_timeout()).until(locate)
+        except TimeoutException:
+            return self._wait_for_selector(
+                by,
+                self.FILE_INPUT_SELECTORS,
+                description="image/video upload input",
+                require_displayed=False,
+            )
+
     def _find_bottom_right_send_button(self) -> Any | None:
         driver = self._require_driver()
         return driver.execute_script(
@@ -347,14 +386,18 @@ class WhatsAppWebSender:
                 f"Tried CSS: {css}. Tried XPath: {xpaths}."
             ) from exc
 
-    def _send_media_preview(self, by: Any) -> None:
-        from selenium.common.exceptions import TimeoutException
+    def _press_enter_to_send(self) -> None:
         from selenium.webdriver.common.action_chains import ActionChains
         from selenium.webdriver.common.keys import Keys
+
+        ActionChains(self._require_driver()).send_keys(Keys.ENTER).perform()
+
+    def _send_media_preview(self, by: Any) -> None:
+        from selenium.common.exceptions import TimeoutException
         from selenium.webdriver.support.ui import WebDriverWait
 
-        send_button = self._wait_for_send_button(by)
-        self._click(send_button)
+        LOGGER.info("Sending media preview with Enter key.")
+        self._press_enter_to_send()
         time.sleep(1.5)
 
         if self._is_media_preview_open():
@@ -365,16 +408,23 @@ class WhatsAppWebSender:
                 time.sleep(1.5)
 
         if self._is_media_preview_open():
-            LOGGER.info("Media preview is still open; pressing Enter as final send fallback.")
-            ActionChains(self._require_driver()).send_keys(Keys.ENTER).perform()
+            LOGGER.info("Media preview is still open; clicking selector-based send button fallback.")
+            send_button = self._wait_for_send_button(by)
+            self._click(send_button)
+            time.sleep(1.5)
+
+        if self._is_media_preview_open():
+            LOGGER.info("Media preview is still open; pressing Enter one more time as final send fallback.")
+            self._press_enter_to_send()
             time.sleep(1.5)
 
         try:
             WebDriverWait(self._require_driver(), 8).until(lambda _: not self._is_media_preview_open())
         except TimeoutException as exc:
             raise TimeoutException(
-                "media preview stayed open after clicking send. The image is attached, but WhatsApp did not accept "
-                "the send click. Try clicking the black circular send button manually, then rerun remaining rows."
+                "media preview stayed open after pressing Enter and trying send fallbacks. The image is attached, "
+                "but WhatsApp did not accept the send action. Try clicking the black circular send button manually, "
+                "then rerun remaining rows."
             ) from exc
 
     def _wait_for_chat_ready(self, by: Any, contact: Contact) -> None:
@@ -417,25 +467,25 @@ class WhatsAppWebSender:
 
         driver = self._require_driver()
         image = Path(image_path).expanduser().resolve()
-        if not image.exists():
-            raise FileNotFoundError(f"Image file not found: {image}")
-
         message = render_message(message_template, contact)
-        driver.get(f"https://web.whatsapp.com/send?phone={contact.phone}")
 
         try:
+            if not image.exists():
+                raise FileNotFoundError(f"Image file not found: {image}")
+            if image.suffix.lower() not in self.IMAGE_EXTENSIONS:
+                raise ValueError(
+                    "Please use a .jpg, .jpeg, or .png image. WhatsApp can treat formats like .webp as stickers, "
+                    "so they are blocked for this image-broadcast flow."
+                )
+
+            driver.get(f"https://web.whatsapp.com/send?phone={contact.phone}")
             self._wait_for_chat_ready(By, contact)
             attach_button = self._find_first(By, self.ATTACH_BUTTON_SELECTORS)
             if attach_button is not None:
                 self._click(attach_button)
                 time.sleep(1)
 
-            file_input = self._wait_for_selector(
-                By,
-                self.FILE_INPUT_SELECTORS,
-                description="image/video upload input",
-                require_displayed=False,
-            )
+            file_input = self._wait_for_photo_video_input(By)
             file_input.send_keys(str(image))
             time.sleep(2)
 
@@ -447,6 +497,8 @@ class WhatsAppWebSender:
             self._send_media_preview(By)
             time.sleep(2)
             return BroadcastResult(contact, True, "sent")
+        except (FileNotFoundError, ValueError) as exc:
+            return BroadcastResult(contact, False, str(exc))
         except TimeoutException as exc:
             screenshot = self._save_debug_screenshot(contact)
             detail = exc.msg or str(exc) or "WhatsApp controls were not found"

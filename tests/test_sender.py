@@ -48,3 +48,22 @@ def test_file_inputs_do_not_need_to_be_visible() -> None:
 
     assert sender._find_first(FakeBy, ("input[type='file']",), require_displayed=False) is not None
     assert sender._find_first(FakeBy, ("input[type='file']",), require_displayed=True) is None
+
+
+def test_photo_video_input_prefers_image_over_sticker_or_document_inputs() -> None:
+    class FakeDriver:
+        def execute_script(self, script: str, *args: object) -> str:
+            assert "querySelectorAll('input[type=\"file\"]')" in script
+            assert "webp" in script
+            assert "application" in script
+            assert "score" in script
+            return "photo-video-input"
+
+    sender = WhatsAppWebSender()
+    sender.driver = FakeDriver()
+
+    assert sender._find_photo_video_input() == "photo-video-input"
+
+
+def test_only_jpg_jpeg_png_are_allowed_for_image_broadcasts() -> None:
+    assert WhatsAppWebSender.IMAGE_EXTENSIONS == (".jpg", ".jpeg", ".png")
