@@ -72,6 +72,11 @@ class WhatsAppWebSender:
         "//span[@data-icon='send']/ancestor::*[@role='button' or self::button][1]",
         "//span[@data-icon='wds-ic-send-filled']/ancestor::*[@role='button' or self::button][1]",
     )
+    MEDIA_PREVIEW_CLOSE_SELECTORS = (
+        "span[data-icon='x-viewer']",
+        "button[aria-label='Close']",
+        "div[aria-label='Close']",
+    )
     INVALID_NUMBER_SELECTORS = (
         "div[role='dialog']",
         "div[data-testid='popup-controls-ok']",
@@ -268,6 +273,56 @@ class WhatsAppWebSender:
             """
         )
 
+    def _find_send_button_at_preview_position(self) -> Any | None:
+        driver = self._require_driver()
+        return driver.execute_script(
+            """
+            const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
+            const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+            const points = [
+              [viewportWidth - 58, viewportHeight - 64],
+              [viewportWidth - 72, viewportHeight - 72],
+              [viewportWidth * 0.97, viewportHeight * 0.92],
+            ];
+            const isDark = (element) => {
+              const color = getComputedStyle(element).backgroundColor || '';
+              const match = color.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/);
+              return Boolean(match) && Number(match[1]) < 90 && Number(match[2]) < 90 && Number(match[3]) < 90;
+            };
+            const looksLikePreviewSend = (element) => {
+              const label = `${element.getAttribute('aria-label') || ''} ${element.getAttribute('title') || ''}`;
+              if (/send/i.test(label) || element.querySelector('[data-icon="send"],[data-icon="wds-ic-send-filled"]')) {
+                return true;
+              }
+              const rect = element.getBoundingClientRect();
+              return rect.width >= 40 && rect.width <= 110
+                && rect.height >= 40 && rect.height <= 110
+                && rect.left > viewportWidth * 0.85
+                && rect.top > viewportHeight * 0.70
+                && isDark(element);
+            };
+            for (const [x, y] of points) {
+              const element = document.elementFromPoint(x, y);
+              if (!element) continue;
+              let candidate = element.closest('button,[role="button"],div[aria-label="Send"]') || element;
+              for (let depth = 0; candidate && depth < 5; depth += 1, candidate = candidate.parentElement) {
+                if (looksLikePreviewSend(candidate)) {
+                  return candidate;
+                }
+              }
+            }
+            return null;
+            """
+        )
+
+    def _is_media_preview_open(self) -> bool:
+        from selenium.webdriver.common.by import By
+
+        return bool(
+            self._find_send_button_at_preview_position()
+            or self._find_first(By, self.MEDIA_PREVIEW_CLOSE_SELECTORS)
+        )
+
     def _wait_for_send_button(self, by: Any) -> Any:
         from selenium.common.exceptions import TimeoutException
         from selenium.webdriver.support.ui import WebDriverWait
@@ -277,6 +332,7 @@ class WhatsAppWebSender:
                 self._find_first(by, self.SEND_BUTTON_SELECTORS)
                 or self._find_first_xpath(by, self.SEND_BUTTON_XPATHS)
                 or self._find_bottom_right_send_button()
+                or self._find_send_button_at_preview_position()
                 or False
             )
 
@@ -287,7 +343,38 @@ class WhatsAppWebSender:
             xpaths = "; ".join(self.SEND_BUTTON_XPATHS)
             raise TimeoutException(
                 "media send button was not found. The image preview may be open, but WhatsApp's "
-                f"send button did not match known selectors. Tried CSS: {css}. Tried XPath: {xpaths}."
+                f"send button did not match known selectors or bottom-right preview coordinates. "
+                f"Tried CSS: {css}. Tried XPath: {xpaths}."
+            ) from exc
+
+    def _send_media_preview(self, by: Any) -> None:
+        from selenium.common.exceptions import TimeoutException
+        from selenium.webdriver.common.action_chains import ActionChains
+        from selenium.webdriver.common.keys import Keys
+        from selenium.webdriver.support.ui import WebDriverWait
+
+        send_button = self._wait_for_send_button(by)
+        self._click(send_button)
+        time.sleep(1.5)
+
+        if self._is_media_preview_open():
+            positioned_button = self._find_send_button_at_preview_position()
+            if positioned_button is not None:
+                LOGGER.info("Media preview is still open; clicking bottom-right send button fallback.")
+                self._click(positioned_button)
+                time.sleep(1.5)
+
+        if self._is_media_preview_open():
+            LOGGER.info("Media preview is still open; pressing Enter as final send fallback.")
+            ActionChains(self._require_driver()).send_keys(Keys.ENTER).perform()
+            time.sleep(1.5)
+
+        try:
+            WebDriverWait(self._require_driver(), 8).until(lambda _: not self._is_media_preview_open())
+        except TimeoutException as exc:
+            raise TimeoutException(
+                "media preview stayed open after clicking send. The image is attached, but WhatsApp did not accept "
+                "the send click. Try clicking the black circular send button manually, then rerun remaining rows."
             ) from exc
 
     def _wait_for_chat_ready(self, by: Any, contact: Contact) -> None:
@@ -357,8 +444,7 @@ class WhatsAppWebSender:
                 caption_box.click()
                 caption_box.send_keys(message)
 
-            send_button = self._wait_for_send_button(By)
-            self._click(send_button)
+            self._send_media_preview(By)
             time.sleep(2)
             return BroadcastResult(contact, True, "sent")
         except TimeoutException as exc:

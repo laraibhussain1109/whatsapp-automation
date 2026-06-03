@@ -18,15 +18,17 @@ def test_action_timeout_is_bounded() -> None:
 def test_bottom_right_send_fallback_script_targets_preview_button() -> None:
     class FakeDriver:
         def execute_script(self, script: str, *args: object) -> None:
-            assert "viewportWidth * 0.70" in script
-            assert "viewportHeight * 0.60" in script
-            assert "querySelectorAll('button,[role=\"button\"],div[aria-label=\"Send\"]')" in script
+            assert "viewportWidth * 0.85" in script
+            assert "viewportHeight * 0.70" in script
+            assert "document.elementFromPoint(x, y)" in script
+            assert "looksLikePreviewSend" in script
+            assert "isDark(element)" in script
             return None
 
     sender = WhatsAppWebSender()
     sender.driver = FakeDriver()
 
-    assert sender._find_bottom_right_send_button() is None
+    assert sender._find_send_button_at_preview_position() is None
 
 
 def test_file_inputs_do_not_need_to_be_visible() -> None:
