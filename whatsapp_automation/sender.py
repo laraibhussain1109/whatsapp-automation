@@ -386,18 +386,25 @@ class WhatsAppWebSender:
                 f"Tried CSS: {css}. Tried XPath: {xpaths}."
             ) from exc
 
-    def _press_enter_to_send(self) -> None:
+    def _press_enter_to_send(self, target: Any | None = None) -> None:
         from selenium.webdriver.common.action_chains import ActionChains
         from selenium.webdriver.common.keys import Keys
 
+        if target is not None:
+            try:
+                target.click()
+                target.send_keys(Keys.ENTER)
+                return
+            except Exception:
+                LOGGER.debug("Could not send Enter to focused media caption target; falling back to ActionChains.")
         ActionChains(self._require_driver()).send_keys(Keys.ENTER).perform()
 
-    def _send_media_preview(self, by: Any) -> None:
+    def _send_media_preview(self, by: Any, *, enter_target: Any | None = None) -> None:
         from selenium.common.exceptions import TimeoutException
         from selenium.webdriver.support.ui import WebDriverWait
 
         LOGGER.info("Sending media preview with Enter key.")
-        self._press_enter_to_send()
+        self._press_enter_to_send(enter_target)
         time.sleep(1.5)
 
         if self._is_media_preview_open():
@@ -415,7 +422,7 @@ class WhatsAppWebSender:
 
         if self._is_media_preview_open():
             LOGGER.info("Media preview is still open; pressing Enter one more time as final send fallback.")
-            self._press_enter_to_send()
+            self._press_enter_to_send(enter_target)
             time.sleep(1.5)
 
         try:
@@ -489,12 +496,13 @@ class WhatsAppWebSender:
             file_input.send_keys(str(image))
             time.sleep(2)
 
+            caption_box = None
             if message:
                 caption_box = self._wait_for_selector(By, self.CAPTION_BOX_SELECTORS, description="media caption box")
                 caption_box.click()
                 caption_box.send_keys(message)
 
-            self._send_media_preview(By)
+            self._send_media_preview(By, enter_target=caption_box)
             time.sleep(2)
             return BroadcastResult(contact, True, "sent")
         except (FileNotFoundError, ValueError) as exc:

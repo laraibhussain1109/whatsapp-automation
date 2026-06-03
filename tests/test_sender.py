@@ -67,3 +67,46 @@ def test_photo_video_input_prefers_image_over_sticker_or_document_inputs() -> No
 
 def test_only_jpg_jpeg_png_are_allowed_for_image_broadcasts() -> None:
     assert WhatsAppWebSender.IMAGE_EXTENSIONS == (".jpg", ".jpeg", ".png")
+
+
+def test_press_enter_targets_caption_box_before_global_fallback(monkeypatch) -> None:
+    import sys
+    import types
+
+    selenium = types.ModuleType("selenium")
+    webdriver = types.ModuleType("selenium.webdriver")
+    common = types.ModuleType("selenium.webdriver.common")
+    action_chains = types.ModuleType("selenium.webdriver.common.action_chains")
+    keys = types.ModuleType("selenium.webdriver.common.keys")
+
+    class ActionChains:
+        def __init__(self, driver: object) -> None:
+            raise AssertionError("global ActionChains fallback should not be used when caption target accepts Enter")
+
+    class Keys:
+        ENTER = "<ENTER>"
+
+    action_chains.ActionChains = ActionChains
+    keys.Keys = Keys
+    monkeypatch.setitem(sys.modules, "selenium", selenium)
+    monkeypatch.setitem(sys.modules, "selenium.webdriver", webdriver)
+    monkeypatch.setitem(sys.modules, "selenium.webdriver.common", common)
+    monkeypatch.setitem(sys.modules, "selenium.webdriver.common.action_chains", action_chains)
+    monkeypatch.setitem(sys.modules, "selenium.webdriver.common.keys", keys)
+
+    class FakeTarget:
+        def __init__(self) -> None:
+            self.clicked = False
+            self.sent_keys: list[str] = []
+
+        def click(self) -> None:
+            self.clicked = True
+
+        def send_keys(self, value: str) -> None:
+            self.sent_keys.append(value)
+
+    target = FakeTarget()
+    WhatsAppWebSender()._press_enter_to_send(target)
+
+    assert target.clicked is True
+    assert target.sent_keys == ["<ENTER>"]
